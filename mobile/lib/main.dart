@@ -82,7 +82,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
       final response = await request.send();
       if (response.statusCode != 200) {
-        throw Exception('Server returned \${response.statusCode}');
+        throw Exception('Server returned ${response.statusCode}');
       }
       var buffer = '';
       await for (final chunk in response.stream.transform(utf8.decoder)) {
@@ -123,7 +123,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _showMessage('يرجى السماح باستخدام الميكروفون من إعدادات الهاتف.');
         return;
       }
-      final path = '\${Directory.systemTemp.path}/nova_voice_\${DateTime.now().millisecondsSinceEpoch}.m4a';
+      final path = '${Directory.systemTemp.path}/nova_voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
       await _recorder.start(
         const RecordConfig(
           encoder: AudioEncoder.aacLc,
