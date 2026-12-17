@@ -47,6 +47,22 @@ jobs:
                   content = content.replace(marker, permission + marker, 1)
           path.write_text(content)
           PY
+      - name: Verify Android permissions
+        working-directory: mobile
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml").read_text()
+          required = [
+              "android.permission.INTERNET",
+              "android.permission.RECORD_AUDIO",
+          ]
+          missing = [permission for permission in required if permission not in manifest]
+          if missing:
+              raise SystemExit("Missing Android permissions: " + ", ".join(missing))
+          print("Verified INTERNET and RECORD_AUDIO permissions.")
+          PY
       - name: Disable unstable Android release lint
         working-directory: mobile
         shell: bash
