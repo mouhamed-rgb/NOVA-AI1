@@ -68,7 +68,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final request = http.Request(
         'POST',
-        Uri.parse('\${NovaConfig.apiBaseUrl}/api/chat/stream'),
+        Uri.parse('${NovaConfig.apiBaseUrl}/api/chat/stream'),
       )..headers['Content-Type'] = 'application/json'
        ..body = jsonEncode({
          'messages': _messages
@@ -157,7 +157,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final request = http.MultipartRequest(
         'POST',
-        Uri.parse('\${NovaConfig.apiBaseUrl}/api/audio/transcribe'),
+        Uri.parse('${NovaConfig.apiBaseUrl}/api/audio/transcribe'),
       )..files.add(await http.MultipartFile.fromPath(
           'audio',
           path,
@@ -205,7 +205,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final request = http.MultipartRequest(
         'POST',
-        Uri.parse('\${NovaConfig.apiBaseUrl}/api/vision'),
+        Uri.parse('${NovaConfig.apiBaseUrl}/api/vision'),
       )
         ..fields['prompt'] = 'Describe the image and answer in the user language.'
         ..files.add(await http.MultipartFile.fromPath('image', image.path));
