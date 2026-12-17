@@ -34,7 +34,7 @@ class NovaApp extends StatelessWidget {
 
 class ChatMessage {
   ChatMessage(this.text, this.isUser);
-  final String text;
+  String text;
   final bool isUser;
 }
 
