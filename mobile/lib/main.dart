@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:record/record.dart';
 
 import 'config.dart';
 
@@ -48,12 +49,14 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final _controller = TextEditingController();
   final _scroll = ScrollController();
+  final _recorder = AudioRecorder();
   final List<ChatMessage> _messages = [];
   bool _busy = false;
+  bool _recording = false;
 
   Future<void> _send() async {
     final prompt = _controller.text.trim();
-    if (prompt.isEmpty || _busy) return;
+    if (prompt.isEmpty || _busy || _recording) return;
     setState(() {
       _messages.add(ChatMessage(prompt, true));
       _messages.add(ChatMessage('', false));
@@ -65,7 +68,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final request = http.Request(
         'POST',
-        Uri.parse('${NovaConfig.apiBaseUrl}/api/chat/stream'),
+        Uri.parse('\${NovaConfig.apiBaseUrl}/api/chat/stream'),
       )..headers['Content-Type'] = 'application/json'
        ..body = jsonEncode({
          'messages': _messages
@@ -79,7 +82,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
       final response = await request.send();
       if (response.statusCode != 200) {
-        throw Exception('Server returned ${response.statusCode}');
+        throw Exception('Server returned \${response.statusCode}');
       }
       var buffer = '';
       await for (final chunk in response.stream.transform(utf8.decoder)) {
@@ -107,8 +110,91 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _sendImage() async {
+  Future<void> _toggleRecording() async {
     if (_busy) return;
+    if (_recording) {
+      await _stopAndTranscribe();
+      return;
+    }
+
+    try {
+      final permitted = await _recorder.hasPermission();
+      if (!permitted) {
+        _showMessage('يرجى السماح باستخدام الميكروفون من إعدادات الهاتف.');
+        return;
+      }
+      final path = '\${Directory.systemTemp.path}/nova_voice_\${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await _recorder.start(
+        const RecordConfig(
+          encoder: AudioEncoder.aacLc,
+          bitRate: 128000,
+          sampleRate: 44100,
+        ),
+        path: path,
+      );
+      if (mounted) setState(() => _recording = true);
+      _showMessage('جارٍ التسجيل... اضغط الميكروفون مرة أخرى للإيقاف.');
+    } catch (e) {
+      _showMessage('تعذر بدء التسجيل: $e');
+    }
+  }
+
+  Future<void> _stopAndTranscribe() async {
+    String? path;
+    try {
+      path = await _recorder.stop();
+    } catch (e) {
+      _showMessage('تعذر إيقاف التسجيل: $e');
+      return;
+    }
+    if (mounted) setState(() => _recording = false);
+    if (path == null || !await File(path).exists()) {
+      _showMessage('لم يتم العثور على التسجيل. حاول مرة أخرى.');
+      return;
+    }
+
+    setState(() => _busy = true);
+    try {
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse('\${NovaConfig.apiBaseUrl}/api/audio/transcribe'),
+      )..files.add(await http.MultipartFile.fromPath(
+          'audio',
+          path,
+          filename: 'recording.m4a',
+        ));
+      final response = await request.send();
+      final body = await response.stream.bytesToString();
+      final data = jsonDecode(body) as Map<String, dynamic>;
+      if (response.statusCode >= 400) {
+        throw Exception(data['error'] ?? 'Transcription failed');
+      }
+      final transcript = (data['text'] ?? '').toString().trim();
+      if (transcript.isEmpty) {
+        _showMessage('لم أسمع كلاماً واضحاً. حاول التسجيل مجدداً.');
+      } else if (mounted) {
+        setState(() => _controller.text = transcript);
+        _showMessage('تم تحويل صوتك إلى نص. راجعه ثم اضغط إرسال.');
+      }
+    } catch (e) {
+      _showMessage('فشل تحويل الصوت إلى نص: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+      try {
+        await File(path).delete();
+      } catch (_) {}
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _sendImage() async {
+    if (_busy || _recording) return;
     final image = await ImagePicker().pickImage(source: ImageSource.gallery);
     if (image == null) return;
     setState(() {
@@ -119,7 +205,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final request = http.MultipartRequest(
         'POST',
-        Uri.parse('${NovaConfig.apiBaseUrl}/api/vision'),
+        Uri.parse('\${NovaConfig.apiBaseUrl}/api/vision'),
       )
         ..fields['prompt'] = 'Describe the image and answer in the user language.'
         ..files.add(await http.MultipartFile.fromPath('image', image.path));
@@ -152,6 +238,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void dispose() {
     _controller.dispose();
     _scroll.dispose();
+    _recorder.dispose();
     super.dispose();
   }
 
@@ -197,7 +284,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         SizedBox(height: 18),
                         Text('مرحباً بك في NOVA AI', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
                         SizedBox(height: 8),
-                        Text('اسأل، أرسل صورة، واكتشف قدرات الذكاء الاصطناعي.', style: TextStyle(color: Colors.white60), textAlign: TextAlign.center),
+                        Text('اسأل، أرسل صورة، وتحدث مع الذكاء الاصطناعي.', style: TextStyle(color: Colors.white60), textAlign: TextAlign.center),
                       ],
                     ),
                   )
@@ -224,13 +311,18 @@ class _ChatScreenState extends State<ChatScreen> {
                     },
                   ),
           ),
+          if (_recording)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 6),
+              child: Text('● جارٍ تسجيل الصوت...', style: TextStyle(color: Color(0xFFFF6B6B))),
+            ),
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: _busy ? null : _sendImage,
+                    onPressed: _busy || _recording ? null : _sendImage,
                     icon: const Icon(Icons.image_outlined, color: Color(0xFF63E6FF)),
                     tooltip: 'إرسال صورة',
                   ),
@@ -249,9 +341,17 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    onPressed: _busy ? null : _toggleRecording,
+                    tooltip: _recording ? 'إيقاف التسجيل' : 'تسجيل صوت',
+                    icon: Icon(
+                      _recording ? Icons.stop_circle_outlined : Icons.mic_none_rounded,
+                      color: _recording ? const Color(0xFFFF6B6B) : const Color(0xFF63E6FF),
+                    ),
+                  ),
                   IconButton.filled(
-                    onPressed: _busy ? null : _send,
+                    onPressed: _busy || _recording ? null : _send,
                     icon: const Icon(Icons.arrow_upward),
                   ),
                 ],
