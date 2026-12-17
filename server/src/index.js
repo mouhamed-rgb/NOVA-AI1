@@ -110,5 +110,10 @@ app.get("/api/credits/:userId", (req, res) => {
   res.json(demoCredits.get(userId));
 });
 
-const port = Number(process.env.PORT || 3000);
-app.listen(port, () => console.log(`NOVA AI API listening on ${port}`));
+export default app;
+
+// Run a local HTTP server outside Vercel; Vercel imports the Express app as a function.
+if (process.env.VERCEL !== "1") {
+  const port = Number(process.env.PORT || 3000);
+  app.listen(port, () => console.log(`NOVA AI API listening on ${port}`));
+}
